@@ -108,10 +108,12 @@ fn main() -> eyre::Result<()> {
                         config.get_group(group)
                     ))
                 })?;
+            let (previous, best) =
+                db.history(config.get_name(idx), config.get_weight(idx))?;
             Ok::<Exercise<'_>, eyre::ErrReport>(Exercise {
                 idx,
-                prev_best: db
-                    .best(config.get_name(idx), config.get_weight(idx))?,
+                previous,
+                best,
             })
         };
 

@@ -13,11 +13,12 @@ use ratatui::{
 };
 
 use crate::config::{Config, ExerciseIndex, SessionKind};
-use crate::db::{Database, Record};
+use crate::db::{Database, Record, normalize};
 
 pub(crate) struct Exercise<'id> {
     pub(crate) idx: ExerciseIndex<'id>,
-    pub(crate) prev_best: u16,
+    pub(crate) previous: Option<u16>,
+    pub(crate) best: u16,
 }
 
 pub(crate) struct App<'a, 'id> {
@@ -67,6 +68,15 @@ impl<'a, 'id> App<'a, 'id> {
                         self.db.write(&record).wrap_err_with(|| {
                             format!("Could not insert {:?}", record)
                         })?;
+                        for next in &mut self.queue {
+                            if self.config.get_weight(next.idx) == record.weight
+                                && normalize(self.config.get_name(next.idx))
+                                    == normalize(record.name)
+                            {
+                                next.previous = Some(reps);
+                                next.best = next.best.max(reps);
+                            }
+                        }
                         self.input_buffer.clear();
                         if self.queue.is_empty() {
                             return Ok(true);
@@ -128,17 +138,19 @@ impl<'a, 'id> App<'a, 'id> {
                 &self.config.get_weight(exercise.idx).to_string(),
             ));
 
-            let best = Cell::new(exercise.prev_best.to_string());
-            if i > 0 {
-                Row::new([name, best, Cell::new("")])
+            let previous =
+                exercise.previous.map(|n| n.to_string()).unwrap_or_default();
+            let best = Cell::new(exercise.best.to_string());
+            let count = if i == 0 {
+                Cell::new(&*self.input_buffer).style(Style::new().reversed())
             } else {
-                Row::new([
-                    name,
-                    best,
-                    Cell::new(&*self.input_buffer)
-                        .style(Style::new().reversed()),
-                ])
-                .style(Style::new().underlined().italic())
+                Cell::new("")
+            };
+            let row = Row::new([name, Cell::new(previous), best, count]);
+            if i == 0 {
+                row.style(Style::new().underlined().italic())
+            } else {
+                row
             }
         });
 
@@ -146,13 +158,14 @@ impl<'a, 'id> App<'a, 'id> {
             rows,
             [
                 Constraint::Length(35),
-                Constraint::Length(10),
+                Constraint::Length(8),
+                Constraint::Length(5),
                 Constraint::Length(10),
             ],
         )
         .column_spacing(1)
         .header(
-            Row::new(["Exercise", "Prev Best", "Count"])
+            Row::new(["Exercise", "Previous", "Best", "Count"])
                 .style(Style::new().bold()),
         );
         frame.render_widget(table, panels[1]);

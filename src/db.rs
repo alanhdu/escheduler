@@ -13,7 +13,7 @@ pub(crate) struct Record<'a> {
     pub(crate) reps: u16,
 }
 
-fn normalize(name: &str) -> &str {
+pub(crate) fn normalize(name: &str) -> &str {
     // Remove whitespace and `({} lbs)` from the name
     name.rsplit_once('(').map(|x| x.0).unwrap_or(name).trim_end()
 }
@@ -54,13 +54,19 @@ CREATE TABLE IF NOT EXISTS records (
         Ok(())
     }
 
-    pub(crate) fn best(&self, name: &str, weight: u8) -> rusqlite::Result<u16> {
-        let sql =
-            "SELECT MAX(reps) FROM records WHERE name = ?1 AND weight = ?2";
-        let output: Option<_> =
-            self.conn
-                .query_one(sql, (normalize(name), weight), |row| row.get(0))?;
-        Ok(output.unwrap_or(0))
+    pub(crate) fn history(
+        &self,
+        name: &str,
+        weight: u8,
+    ) -> rusqlite::Result<(Option<u16>, u16)> {
+        let sql = "SELECT
+            (SELECT reps FROM records WHERE name = ?1 AND weight = ?2
+             ORDER BY id DESC LIMIT 1),
+            COALESCE(MAX(reps), 0)
+            FROM records WHERE name = ?1 AND weight = ?2";
+        self.conn.query_one(sql, (normalize(name), weight), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
     }
 }
 
@@ -71,6 +77,7 @@ mod test {
     #[test]
     fn write_and_retrieve() {
         let db = Database::open(":memory:").unwrap();
+        assert_eq!(db.history("testing", 0).unwrap(), (None, 0));
         db.write(&Record { name: "testing", weight: 0, reps: 1 }).unwrap();
         db.write(&Record { name: "testing", weight: 0, reps: 3 }).unwrap();
         db.write(&Record { name: "testing", weight: 0, reps: 2 }).unwrap();
@@ -78,7 +85,7 @@ mod test {
         db.write(&Record { name: "testing", weight: 5, reps: 10 }).unwrap();
         db.write(&Record { name: "testing", weight: 5, reps: 3 }).unwrap();
 
-        assert_eq!(db.best("testing", 0).unwrap(), 3);
-        assert_eq!(db.best("testing", 5).unwrap(), 10);
+        assert_eq!(db.history("testing", 0).unwrap(), (Some(2), 3));
+        assert_eq!(db.history("testing", 5).unwrap(), (Some(3), 10));
     }
 }
